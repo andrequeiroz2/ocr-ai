@@ -1,0 +1,90 @@
+---
+description: Regras únicas do projeto OCR-AI — confidencialidade, Python, API, LLM
+alwaysApply: true
+---
+
+# OCR-AI — Regras do Projeto
+
+## 1. Confidencialidade (IRREVOGÁVEL)
+
+**PROIBIDO — sem exceções:**
+- Chamadas HTTP a APIs externas (OpenAI, Anthropic, Google, Azure, AWS)
+- Logar conteúdo de documentos em arquivos acessíveis externamente
+- Modelos em nuvem — somente Ollama local
+- Enviar embeddings, textos ou metadados para fora da rede interna
+- Imports de SDKs externos de IA (`openai`, `anthropic`, `cohere`, etc.) — **bloqueados**
+
+**OBRIGATÓRIO:**
+- LLM via Ollama em infraestrutura local
+- ChromaDB e PostgreSQL em servidor interno
+- URLs DEVEM usar prefixo `LOCAL_` (ex: `LOCAL_OLLAMA_URL`)
+
+---
+
+## 2. Config e Variáveis de Ambiente
+
+- **TODO** valor configurável vem do `.env` via pydantic-settings — **PROIBIDO** hardcodar URLs, credenciais, portas
+- Apenas `.env.example` em versionamento — nunca `.env` real
+- Sem defaults no código para config — obrigatório no `.env`
+
+---
+
+## 3. Python
+
+- Python 3.12+
+- Tipagem explícita em todas as funções — sem `Any` sem justificativa
+- `async/await` em todos os endpoints e operações de I/O
+- NUNCA silenciar exceções com `except Exception: pass`
+- Consultar documentação oficial da versão em `requirements.txt` antes de usar APIs
+
+---
+
+## 4. API FastAPI
+
+- `response_model` e tipagem em todos os endpoints
+- Todo dado recebido passa por schema Pydantic — nenhum `dict` bruto
+- Erros: HTTPException com códigos semânticos — nunca 500 sem log
+
+**Upload:**
+- Rejeitar > 20 MB com HTTP 413 antes de processar
+- Formatos: `pdf`, `jpg`, `jpeg`, `png`, `tiff` — outros → HTTP 415
+
+**`POST /extract` (multipart/form-data):**
+- `fields`: string com `;` como separador (ex: `PA;Nome empresarial;total`)
+- `layout_code` ou `context`: ao menos um obrigatório
+- Response por campo: `value`, `confidence`, `requires_review`, `error`, `explanation`
+
+---
+
+## 5. Extração e Score
+
+- Todo campo extraído: `confidence` float 0.0–1.0
+- `confidence < 0.70` → `requires_review: true`
+- Erro de extração: `value: null` + campo `error` explicativo — não levantar 500
+
+---
+
+## 6. LLM (Ollama)
+
+- Modelo: via `OLLAMA_MODEL` no `.env` (ex: `qwen2.5vl:7b`)
+- URL: `LOCAL_OLLAMA_URL` — nunca hardcoded
+- Timeout: `OLLAMA_TIMEOUT_SECONDS`
+- Prompts em `core/llm/prompt_builder.py` — estrutura: papel do sistema, contexto, documento, campos + formato JSON esperado
+- Schema JSON dinâmico em `format` na API Ollama — alinhado ao prompt
+
+---
+
+## 7. Banco de Dados
+
+- SQLAlchemy async (`AsyncSession`)
+- Alembic para migrations — nunca alterar schema manualmente
+- Lógica de acesso em `db/repository.py`
+
+---
+
+## 8. Stack e Estrutura
+
+- **API:** FastAPI | **OCR:** PyMuPDF → PaddleOCR (fallback) | **LLM:** Ollama local
+- **Banco:** PostgreSQL + Alembic | **Infra:** Docker Compose
+- `core/document/` → loader, OCR | `core/llm/` → Ollama, prompt | `core/extraction/` → orquestrador, validator
+- `api/routers/` → extract, feedback, metrics | `db/` → models, repository, migrations

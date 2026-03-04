@@ -1,0 +1,58 @@
+name: ocr-ai
+
+services:
+  ollama:
+    image: alpine/ollama:0.17.4
+    container_name: ocr-ollama
+    volumes:
+      - ollama_models:/root/.ollama
+    ports:
+      - "11434:11434"
+    networks:
+      - ocr-network
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17.4-alpine
+    container_name: ocr-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    networks:
+      - ocr-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  fastapi:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ocr-api
+    env_file: .env
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./logs:/app/logs
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - ocr-network
+    restart: unless-stopped
+
+networks:
+  ocr-network:
+    driver: bridge
+
+volumes:
+  ollama_models:
+  postgres_data:
